@@ -1,0 +1,14 @@
+{
+  "domain": "litellm",
+  "name": "LiteLLM",
+  "after_dependencies": ["assist_pipeline", "intent"],
+  "codeowners": ["@luismalves"],
+  "config_flow": true,
+  "dependencies": ["conversation"],
+  "documentation": "https://github.com/luismalves/litellm-hass",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/luismalves/litellm-hass/issues",
+  "requirements": ["openai==2.21.0"],
+  "version": "0.1.0"
+}
