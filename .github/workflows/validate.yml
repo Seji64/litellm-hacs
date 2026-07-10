@@ -10,12 +10,6 @@ on:
 jobs:
   hacs:
     runs-on: ubuntu-latest
-    # HACS store validation requires a PUBLIC repo: it fetches manifest.json /
-    # hacs.json over unauthenticated URLs, so on a private repo the
-    # `hacsjson` and `integration_manifest` checks get empty content and fail
-    # (and `integration_manifest` is not ignorable). Keep this job non-fatal
-    # until the repo is public and brands PR home-assistant/brands#10439 merges;
-    # then drop continue-on-error and the `ignore` below for a clean green.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
