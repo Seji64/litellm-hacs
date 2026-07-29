@@ -9,6 +9,6 @@
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/luismalves/litellm-hass/issues",
-  "requirements": ["openai==2.45.0"],
-  "version": "0.1.1"
+  "requirements": ["openai>=1.99.2"],
+  "version": "0.1.2"
 }
