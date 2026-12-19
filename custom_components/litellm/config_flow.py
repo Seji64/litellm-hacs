@@ -1,6 +1,7 @@
 """Config flow for LiteLLM integration."""
 
 import logging
+import re
 from typing import Any
 
 from openai import AsyncOpenAI, AuthenticationError, OpenAIError, PermissionDeniedError
@@ -22,6 +23,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.selector import (
+    ObjectSelector,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -30,6 +32,7 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    CONF_HEADERS,
     CONF_PROMPT,
     DOMAIN,
     PLACEHOLDER_API_KEY,
@@ -47,6 +50,11 @@ class InvalidAuth(HomeAssistantError):
     """Error to indicate the API key is invalid."""
 
 
+HEADER_NAME = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+# Printable ASCII plus horizontal tab: httpx rejects other characters
+HEADER_VALUE = re.compile(r"[\t\x20-\x7e]*")
+
+
 def _normalize_url(url: str) -> str:
     """Normalize the proxy URL, ensuring it ends with the OpenAI `/v1` path."""
     parsed = URL(url.strip())
@@ -56,7 +64,31 @@ def _normalize_url(url: str) -> str:
     return str(parsed.with_path(path))
 
 
-async def _get_models(hass: HomeAssistant, url: str, api_key: str | None) -> list[str]:
+def _validate_headers(headers: Any) -> dict[str, str] | None:
+    """Validate custom HTTP headers, returning None when any is malformed."""
+    if headers is None:
+        return {}
+    if not isinstance(headers, dict):
+        return None
+    validated: dict[str, str] = {}
+    for name, value in headers.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            return None
+        # Check the raw strings: stripping first would hide a trailing line
+        # break in the value or a control character around the name
+        if not HEADER_NAME.fullmatch(name) or not HEADER_VALUE.fullmatch(value):
+            return None
+        validated[name] = value.strip()
+    return validated
+
+
+async def _get_models(
+    hass: HomeAssistant,
+    url: str,
+    api_key: str | None,
+    *,
+    headers: dict[str, str] | None = None,
+) -> list[str]:
     """Fetch the available model names from the LiteLLM proxy.
 
     Uses the OpenAI-compatible `/v1/models` endpoint, which a LiteLLM proxy
@@ -66,6 +98,7 @@ async def _get_models(hass: HomeAssistant, url: str, api_key: str | None) -> lis
         base_url=url,
         api_key=api_key or PLACEHOLDER_API_KEY,
         http_client=get_async_client(hass),
+        default_headers=headers,
     )
     try:
         return [
@@ -75,6 +108,15 @@ async def _get_models(hass: HomeAssistant, url: str, api_key: str | None) -> lis
         raise InvalidAuth from err
     except OpenAIError as err:
         raise CannotConnect from err
+
+
+CONNECTION_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_URL): str,
+        vol.Optional(CONF_API_KEY): str,
+        vol.Optional(CONF_HEADERS): ObjectSelector(),
+    }
+)
 
 
 class LiteLLMConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -93,39 +135,71 @@ class LiteLLMConfigFlow(ConfigFlow, domain=DOMAIN):
             "ai_task_data": AITaskDataFlowHandler,
         }
 
+    async def _async_process_input(
+        self, user_input: dict[str, Any]
+    ) -> tuple[dict[str, Any], dict[str, str]]:
+        """Validate the submitted connection settings and build the entry data."""
+        url = _normalize_url(user_input[CONF_URL])
+        api_key = user_input.get(CONF_API_KEY)
+        headers = _validate_headers(user_input.get(CONF_HEADERS))
+        if headers is None:
+            return {}, {"base": "invalid_headers"}
+        self._async_abort_entries_match({CONF_URL: url})
+        try:
+            await _get_models(self.hass, url, api_key, headers=headers)
+        except InvalidAuth:
+            return {}, {"base": "invalid_auth"}
+        except CannotConnect:
+            return {}, {"base": "cannot_connect"}
+        except Exception:
+            _LOGGER.exception("Unexpected exception")
+            return {}, {"base": "unknown"}
+        data: dict[str, Any] = {CONF_URL: url}
+        if api_key:
+            data[CONF_API_KEY] = api_key
+        if headers:
+            data[CONF_HEADERS] = headers
+        return data, {}
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Handle the initial step."""
-        errors = {}
+        errors: dict[str, str] = {}
         if user_input is not None:
-            url = _normalize_url(user_input[CONF_URL])
-            api_key = user_input.get(CONF_API_KEY)
-            self._async_abort_entries_match({CONF_URL: url})
-            try:
-                await _get_models(self.hass, url, api_key)
-            except InvalidAuth:
-                errors["base"] = "invalid_auth"
-            except CannotConnect:
-                errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
-                errors["base"] = "unknown"
-            else:
-                data = {CONF_URL: url}
-                if api_key:
-                    data[CONF_API_KEY] = api_key
+            data, errors = await self._async_process_input(user_input)
+            if not errors:
                 return self.async_create_entry(
-                    title=URL(url).host or url,
+                    title=URL(data[CONF_URL]).host or data[CONF_URL],
                     data=data,
                 )
         return self.async_show_form(
             step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_URL): str,
-                    vol.Optional(CONF_API_KEY): str,
-                }
+            data_schema=CONNECTION_SCHEMA,
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Handle reconfiguring the proxy connection."""
+        entry = self._get_reconfigure_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data, errors = await self._async_process_input(user_input)
+            if not errors:
+                # A loaded entry reloads through its update listener, but the
+                # listener only fires when the data changes. Reload here when
+                # there is no listener or the submitted data is unchanged.
+                reload = not entry.update_listeners or dict(entry.data) == data
+                result = self.async_update_and_abort(entry, data=data)
+                if reload:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return result
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                CONNECTION_SCHEMA, entry.data
             ),
             errors=errors,
         )
@@ -142,7 +216,10 @@ class LiteLLMSubentryFlowHandler(ConfigSubentryFlow):
         """Fetch models from the LiteLLM proxy."""
         entry = self._get_entry()
         self.models = await _get_models(
-            self.hass, entry.data[CONF_URL], entry.data.get(CONF_API_KEY)
+            self.hass,
+            entry.data[CONF_URL],
+            entry.data.get(CONF_API_KEY),
+            headers=entry.data.get(CONF_HEADERS),
         )
 
 

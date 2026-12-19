@@ -1,21 +1,38 @@
 {
     "config": {
         "abort": {
-            "already_configured": "Service is already configured"
+            "already_configured": "Service is already configured",
+            "reconfigure_successful": "Reconfiguration was successful"
         },
         "error": {
             "cannot_connect": "Failed to connect",
             "invalid_auth": "Invalid authentication",
+            "invalid_headers": "One or more custom HTTP headers are invalid. Header names may not contain spaces or control characters, and values may only contain printable ASCII characters and tabs.",
             "unknown": "Unexpected error"
         },
         "step": {
-            "user": {
+            "reconfigure": {
                 "data": {
                     "api_key": "API key",
+                    "headers": "Custom HTTP headers",
                     "url": "URL"
                 },
                 "data_description": {
                     "api_key": "An optional LiteLLM API key or virtual key. Leave empty if your proxy does not require authentication.",
+                    "headers": "Optional HTTP headers sent with every request to the proxy. Use them to identify Home Assistant or the user to the proxy or to a usage tracking service.",
+                    "url": "The base URL of your LiteLLM proxy, including the host and port"
+                },
+                "description": "Update the connection to your LiteLLM proxy."
+            },
+            "user": {
+                "data": {
+                    "api_key": "API key",
+                    "headers": "Custom HTTP headers",
+                    "url": "URL"
+                },
+                "data_description": {
+                    "api_key": "An optional LiteLLM API key or virtual key. Leave empty if your proxy does not require authentication.",
+                    "headers": "Optional HTTP headers sent with every request to the proxy. Use them to identify Home Assistant or the user to the proxy or to a usage tracking service.",
                     "url": "The base URL of your LiteLLM proxy, including the host and port"
                 }
             }

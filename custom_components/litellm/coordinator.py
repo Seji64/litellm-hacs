@@ -11,7 +11,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import LOGGER, PLACEHOLDER_API_KEY
+from .const import CONF_HEADERS, LOGGER, PLACEHOLDER_API_KEY
 
 # Ping the proxy hourly while it is reachable, and back off to once a minute
 # while it is down so entities recover quickly once it returns.
@@ -40,6 +40,7 @@ class LiteLLMDataUpdateCoordinator(DataUpdateCoordinator[None]):
             base_url=config_entry.data[CONF_URL],
             api_key=config_entry.data.get(CONF_API_KEY) or PLACEHOLDER_API_KEY,
             http_client=get_async_client(hass),
+            default_headers=config_entry.data.get(CONF_HEADERS),
         )
 
     async def _async_update_data(self) -> None:
